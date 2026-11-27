@@ -13,6 +13,8 @@ import (
 func (a *App) buildMenu() {
 	// Burn history sits at the very top of the menu so the charts are visible
 	// without drilling into a submenu.
+	a.histQuota = systray.AddMenuItem("", "")
+	a.histQuota.Disable()
 	a.histStrip = systray.AddMenuItem("", "")
 	a.histStrip.Disable()
 	a.histHour = systray.AddMenuItem("", "")

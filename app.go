@@ -166,6 +166,7 @@ type App struct {
 	claudeResets                               *systray.MenuItem
 	burn, burnSession, burnWeekly              *systray.MenuItem
 	speed, speedLeft, speedAvg, speedAvgLeft   *systray.MenuItem
+	histQuota                                  *systray.MenuItem
 	histStrip                                  *systray.MenuItem
 	histHour, histSession, histWeek            *systray.MenuItem
 	histDay                                    *systray.MenuItem
@@ -1442,6 +1443,28 @@ func (a *App) stripPanel(provider, label string, window historyWindow, now int64
 	return makeBurnPanel(provider, label, window, int64(rateWindow), int64(rateWindow), now, accent)
 }
 
+// quotaReading picks the provider's limiting window for the quota bar: the
+// long (weekly) one when present, else the short one.
+func (a *App) quotaReading(provider string, now int64) quotaReading {
+	var short, long historyWindow
+	accent := claudeChartAccent
+	if provider == "Codex" {
+		short, long = a.codexHistoryWindows()
+		accent = codexChartAccent
+	} else {
+		short, long = a.claudeHistoryWindows()
+	}
+	w := long
+	if !w.present {
+		w = short
+	}
+	if !w.present {
+		return quotaReading{Provider: provider, Accent: accent}
+	}
+	label := windowChartLabel(w, "7d")
+	return quotaReadingFrom(label, a.stripPanel(provider, label, w, now, accent), a.workStart, a.workEnd)
+}
+
 // claudeStripSide lists Claude's real quota windows, newest reset first in the
 // order the API exposes them: the 5h session, the weekly pool, then credits if
 // the account has any.
@@ -1509,6 +1532,12 @@ func (a *App) renderHistory() {
 		return
 	}
 	now := time.Now().Unix()
+	if a.histQuota != nil {
+		svg, h, tips := renderQuotaBars(a.quotaReading("Claude", now), a.quotaReading("Codex", now))
+		a.histQuota.SetTitle("")
+		a.histQuota.SetImageView(svg, pairedChartWidth, h)
+		a.histQuota.SetImageViewTips(tips, pairedChartWidth, h)
+	}
 	if a.histStrip != nil {
 		svg, h := renderQuotaStrip(a.claudeStripSide(now), a.codexStripSide(now), time.Unix(now, 0))
 		a.histStrip.SetTitle("")
