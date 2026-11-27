@@ -1440,7 +1440,10 @@ func chartGrid(horizon int64, targetLines int) int64 {
 // history slice it carries is only wide enough for the recent-rate readings;
 // the full-length Samples still back the affordable pace.
 func (a *App) stripPanel(provider, label string, window historyWindow, now int64, accent [3]int) burnChartPanel {
-	return makeBurnPanel(provider, label, window, int64(rateWindow), int64(rateWindow), now, accent)
+	p := makeBurnPanel(provider, label, window, int64(rateWindow), int64(rateWindow), now, accent)
+	// The speed bar judges pace on working hours, like the charts below it.
+	p.WorkStart, p.WorkEnd = a.workStart, a.workEnd
+	return p
 }
 
 // quotaReading picks the provider's limiting window for the quota bar: the

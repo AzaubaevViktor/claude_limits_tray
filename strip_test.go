@@ -100,3 +100,14 @@ func TestQuotaStripStaysOneRowTallWhenNothingIsKnown(t *testing.T) {
 		t.Fatal("an unknown provider should contribute no rows")
 	}
 }
+
+// The strip's speed bar is read against the same working-hours pace as the
+// charts below it, so its panels must carry the working window.
+func TestStripPanelCarriesWorkingHours(t *testing.T) {
+	a := &App{workStart: 12 * 60, workEnd: 2 * 60}
+	now := time.Now().Unix()
+	p := a.stripPanel("Claude", "7d", historyWindow{present: true, secs: int64(weekSecs), resetAt: now + 86400}, now, claudeChartAccent)
+	if p.WorkStart != 12*60 || p.WorkEnd != 2*60 {
+		t.Fatalf("strip panel works %d–%d, want the app's 12:00–02:00", p.WorkStart, p.WorkEnd)
+	}
+}
