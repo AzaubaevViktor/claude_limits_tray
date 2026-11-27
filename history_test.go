@@ -409,7 +409,7 @@ func TestMakeBurnPanelShowsCodexFiveHourAverage(t *testing.T) {
 		samples: []histSample{{T: now - 900, V: 20}, {T: now, V: 30}},
 		secs:    int64(fiveHourSecs), present: true, used: 30, resetAt: now + 3*3600,
 	}
-	panel := makeBurnPanel("Codex", "5h", series, int64(fiveHourSecs), 900, now, codexChartAccent)
+	panel := makeBurnPanel("Codex", "5h", series, int64(fiveHourSecs), 900, now, codexChartAccent, 0, 0)
 	if !panel.RateKnown || !near(panel.RecentRate, 10.0/900, 1e-12) {
 		t.Fatalf("current rate = %v known=%v", panel.RecentRate, panel.RateKnown)
 	}
@@ -808,10 +808,8 @@ func TestDayCardPacesAgainstTheWeeklyWindow(t *testing.T) {
 		samples: []histSample{{T: now - int64(daySecs), V: 10}, {T: now, V: 16}},
 		secs:    int64(weekSecs), present: true, used: 16, resetAt: now + 3*int64(daySecs),
 	}
-	day := makeBurnPanel("Claude", "24h", week, int64(daySecs), chartGrid(int64(daySecs), 24), now, claudeChartAccent)
-	full := makeBurnPanel("Claude", "7d", week, int64(weekSecs), chartGrid(int64(weekSecs), 28), now, claudeChartAccent)
-	day.WorkStart, day.WorkEnd = 9*60, 18*60
-	full.WorkStart, full.WorkEnd = 9*60, 18*60
+	day := makeBurnPanel("Claude", "24h", week, int64(daySecs), chartGrid(int64(daySecs), 24), now, claudeChartAccent, 9*60, 18*60)
+	full := makeBurnPanel("Claude", "7d", week, int64(weekSecs), chartGrid(int64(weekSecs), 28), now, claudeChartAccent, 9*60, 18*60)
 	if day.WindowSecs != int64(weekSecs) {
 		t.Fatalf("day card window = %d, want the weekly one", day.WindowSecs)
 	}

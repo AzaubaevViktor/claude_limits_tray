@@ -1264,7 +1264,10 @@ type historyWindow struct {
 	resetAt int64
 }
 
-func makeBurnPanel(provider, label string, series historyWindow, horizon, grid, now int64, accent [3]int) burnChartPanel {
+// makeBurnPanel builds a quota burn card. ws/we are the working hours (minutes
+// from local midnight) its pace is measured on; they are required so no caller
+// can leave a quota card on the 24h clock.
+func makeBurnPanel(provider, label string, series historyWindow, horizon, grid, now int64, accent [3]int, ws, we int) burnChartPanel {
 	if horizon <= 0 {
 		horizon = 1
 	}
@@ -1287,7 +1290,8 @@ func makeBurnPanel(provider, label string, series historyWindow, horizon, grid, 
 		AverageRate: averageRate, AverageKnown: averageKnown,
 		PeriodLeft: periodLeft, PeriodKnown: periodKnown, RateSpan: recent.Span,
 		LastUseAt: recent.At, Trend: trend, TrendKnown: trendKnown, ResetAt: series.resetAt,
-		Samples: series.samples,
+		Samples:   series.samples,
+		WorkStart: ws, WorkEnd: we,
 	}
 }
 
@@ -1440,10 +1444,7 @@ func chartGrid(horizon int64, targetLines int) int64 {
 // history slice it carries is only wide enough for the recent-rate readings;
 // the full-length Samples still back the affordable pace.
 func (a *App) stripPanel(provider, label string, window historyWindow, now int64, accent [3]int) burnChartPanel {
-	p := makeBurnPanel(provider, label, window, int64(rateWindow), int64(rateWindow), now, accent)
-	// The speed bar judges pace on working hours, like the charts below it.
-	p.WorkStart, p.WorkEnd = a.workStart, a.workEnd
-	return p
+	return makeBurnPanel(provider, label, window, int64(rateWindow), int64(rateWindow), now, accent, a.workStart, a.workEnd)
 }
 
 // quotaReading picks the provider's limiting window for the quota bar: the
@@ -1558,32 +1559,32 @@ func (a *App) renderHistory() {
 	}
 
 	a.setPairedHistoryRow(a.histHour,
-		smoothed(makeBurnPanel("Claude", "1h", claudeFocus, 3600, 5*60, now, claudeChartAccent), 3600/smoothSigmaDiv),
-		smoothed(makeBurnPanel("Codex", "1h", codexFocus, 3600, 5*60, now, codexChartAccent), 3600/smoothSigmaDiv))
+		smoothed(makeBurnPanel("Claude", "1h", claudeFocus, 3600, 5*60, now, claudeChartAccent, a.workStart, a.workEnd), 3600/smoothSigmaDiv),
+		smoothed(makeBurnPanel("Codex", "1h", codexFocus, 3600, 5*60, now, codexChartAccent, a.workStart, a.workEnd), 3600/smoothSigmaDiv))
 	claudeMiddle, claudeMiddleHorizon, claudeMiddleLabel := middleHistory(claudeShort, claudeLong)
 	codexMiddle, codexMiddleHorizon, codexMiddleLabel := middleHistory(codexShort, codexLong)
 	a.setPairedHistoryRow(a.histSession,
 		smoothed(makeBurnPanel("Claude", claudeMiddleLabel, claudeMiddle,
-			claudeMiddleHorizon, chartGrid(claudeMiddleHorizon, 20), now, claudeChartAccent), float64(claudeMiddleHorizon)/smoothSigmaDiv),
+			claudeMiddleHorizon, chartGrid(claudeMiddleHorizon, 20), now, claudeChartAccent, a.workStart, a.workEnd), float64(claudeMiddleHorizon)/smoothSigmaDiv),
 		smoothed(makeBurnPanel("Codex", codexMiddleLabel, codexMiddle,
-			codexMiddleHorizon, chartGrid(codexMiddleHorizon, 20), now, codexChartAccent), float64(codexMiddleHorizon)/smoothSigmaDiv))
+			codexMiddleHorizon, chartGrid(codexMiddleHorizon, 20), now, codexChartAccent, a.workStart, a.workEnd), float64(codexMiddleHorizon)/smoothSigmaDiv))
 	// The day card is the weekly pool seen over the last 24 hours: neither
 	// provider exposes a daily quota, so the pace line it is read against is
 	// the weekly budget — what a day of it is worth.
 	a.setPairedHistoryRow(a.histDay,
 		smoothed(makeBurnPanel("Claude", "24h", claudeLong, int64(daySecs),
-			chartGrid(int64(daySecs), 24), now, claudeChartAccent), daySecs/smoothSigmaDiv),
+			chartGrid(int64(daySecs), 24), now, claudeChartAccent, a.workStart, a.workEnd), daySecs/smoothSigmaDiv),
 		smoothed(makeBurnPanel("Codex", "24h", codexLong, int64(daySecs),
-			chartGrid(int64(daySecs), 24), now, codexChartAccent), daySecs/smoothSigmaDiv))
+			chartGrid(int64(daySecs), 24), now, codexChartAccent, a.workStart, a.workEnd), daySecs/smoothSigmaDiv))
 	longHorizon := int64(weekSecs)
 	if codexLong.secs > 0 {
 		longHorizon = codexLong.secs
 	}
 	weekSigma := weekSmoothSecs(a.weekSmooth)
 	a.setPairedHistoryRow(a.histWeek,
-		smoothed(makeBurnPanel("Claude", "7d", claudeLong, int64(weekSecs), chartGrid(int64(weekSecs), 28), now, claudeChartAccent), weekSigma),
+		smoothed(makeBurnPanel("Claude", "7d", claudeLong, int64(weekSecs), chartGrid(int64(weekSecs), 28), now, claudeChartAccent, a.workStart, a.workEnd), weekSigma),
 		smoothed(makeBurnPanel("Codex", windowChartLabel(codexLong, "long"), codexLong,
-			longHorizon, chartGrid(longHorizon, 28), now, codexChartAccent), weekSigma))
+			longHorizon, chartGrid(longHorizon, 28), now, codexChartAccent, a.workStart, a.workEnd), weekSigma))
 	claudeCreditReset, codexCreditReset := int64(0), int64(0)
 	if secs, ok := a.claudeCreditHorizon(); ok {
 		claudeCreditReset = now + int64(secs)
