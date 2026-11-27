@@ -148,6 +148,11 @@ Codex on the right.
   ones past it are left off. Where ticks crowd, the reset's label wins, then
   the `✕`, then nearer ones.
 
+  The **left end** of each bar says how long what is left lasts at the
+  current speed — in minutes, hours or days of calendar time, counting
+  use in working hours only (`45m`, `3½h`, `2d`); **red** when that runs
+  out before the reset, `∞` when nothing is being spent.
+
   The **top bar** is the whole window. The **bottom bar** enlarges only what
   is left plus the last hour's spend, with the same marks, so the next hours
   are readable even when they are a sliver of the week; a faint band runs

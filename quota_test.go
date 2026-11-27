@@ -226,3 +226,51 @@ func TestQuotaFunnelLinksTheBars(t *testing.T) {
 		t.Fatal("the funnel should sit behind the bars")
 	}
 }
+
+func TestQuotaSpanTextPicksOneUnitToTheHalf(t *testing.T) {
+	for _, c := range []struct {
+		secs float64
+		want string
+	}{
+		{20, "1m"}, {45 * 60, "45m"}, {3600, "1h"}, {3.4 * 3600, "3½h"}, {0.9 * 3600 * 24, "21½h"},
+		{27 * 3600, "1d"}, {1.6 * 86400, "1½d"}, {0.26 * 86400 * 10, "2½d"}, {12 * 86400, "12d"},
+	} {
+		if got := quotaSpanText(c.secs); got != c.want {
+			t.Errorf("quotaSpanText(%v) = %q, want %q", c.secs, got, c.want)
+		}
+	}
+}
+
+// The left end of each bar says how long what is left lasts at the current
+// speed, on the working clock: 30% at 2%/h is 15 working hours, 09:00–21:00
+// from Thursday noon — Friday 15:00, 27h away and before Sunday's reset, so
+// red. At 0.2%/h it outlasts the reset; at zero it never runs out.
+func TestQuotaRunwaySitsAtTheLeftEnd(t *testing.T) {
+	now := time.Date(2026, 6, 25, 12, 0, 0, 0, time.Local).Unix()
+	render := func(rate float64) (quotaReading, string) {
+		p := quotaTestPanel(now)
+		p.RecentRate = rate
+		r := quotaReadingFrom("7d", p, 9*60, 21*60)
+		svg, _, _ := renderQuotaBars(r, quotaReading{Provider: "Codex"})
+		return r, string(svg)
+	}
+	r, out := render(2.0 / 3600)
+	if end, ok := r.runOut(); !ok || end != now+27*3600 {
+		t.Fatalf("runs out at %v, want Friday 15:00", time.Unix(end, 0))
+	}
+	want := `data-quota-runway="1d" x="89.00" y="26.16" font-family="-apple-system,Helvetica,Arial,sans-serif" font-size="6.0" font-weight="700" fill="` + svgRGB(dialRed) + `"`
+	if got := countSubstr(out, `data-quota-runway="1d"`); got != 2 || !strings.Contains(out, want) {
+		t.Fatalf("want a red 1d at the left end of both bars: %d", got)
+	}
+	if !strings.Contains(r.summary(), "Runs out after 15h00m of use at this speed — Fri 15:00") {
+		t.Fatalf("summary should date the run-out: %q", r.summary())
+	}
+	_, out = render(0.2 / 3600)
+	if !strings.Contains(out, `fill="`+svgRGB(chartPalette.Text)+`">`) || strings.Contains(out, `data-quota-runway="1d"`) {
+		t.Fatal("a runway past the reset should not be red")
+	}
+	_, out = render(0)
+	if !strings.Contains(out, `data-quota-runway="∞"`) {
+		t.Fatal("at zero speed the runway is endless")
+	}
+}

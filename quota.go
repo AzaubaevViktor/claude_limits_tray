@@ -184,6 +184,85 @@ func (r quotaReading) nextHourColor() [3]int {
 	return trendColor(r.Trend)
 }
 
+// runOut is the moment what is left runs out at the current speed, counting
+// working time only (the clock of every horizon past the first hour), and
+// whether it does at all. It is searched within a year.
+func (r quotaReading) runOut() (int64, bool) {
+	if !r.RateKnown || r.Rate <= 0 {
+		return 0, false
+	}
+	use := r.left() / r.Rate
+	if use <= 0 {
+		return r.Now, true
+	}
+	lo, hi := r.Now, r.Now+365*24*3600
+	if workSecsBetween(lo, hi, r.WorkStart, r.WorkEnd) < use {
+		return 0, false
+	}
+	for hi-lo > 1 {
+		mid := lo + (hi-lo)/2
+		if workSecsBetween(r.Now, mid, r.WorkStart, r.WorkEnd) < use {
+			lo = mid
+		} else {
+			hi = mid
+		}
+	}
+	return hi, true
+}
+
+// quotaSpanText is a calendar span in one unit, to the half: minutes under an
+// hour, hours under a day, days beyond.
+func quotaSpanText(secs float64) string {
+	half := func(v float64, unit string) string {
+		h := math.Round(v * 2)
+		whole, frac := int(h)/2, int(h)%2
+		out := ""
+		if whole > 0 || frac == 0 {
+			out = fmt.Sprintf("%d", whole)
+		}
+		if frac == 1 {
+			out += "½"
+		}
+		return out + unit
+	}
+	switch {
+	case secs < 3600:
+		return fmt.Sprintf("%dm", int(math.Max(1, math.Round(secs/60))))
+	case secs < 24*3600:
+		return half(secs/3600, "h")
+	case secs < 10*24*3600:
+		return half(secs/86400, "d")
+	default:
+		return fmt.Sprintf("%dd", int(math.Round(secs/86400)))
+	}
+}
+
+// writeQuotaRunway labels the left end of a bar with how long what is left
+// lasts at the current speed: red when it runs out before the reset, ∞ when
+// the speed is zero.
+func writeQuotaRunway(b *strings.Builder, r quotaReading, x0, top float64) {
+	if !r.RateKnown {
+		return
+	}
+	text, color := "∞", chartPalette.Text
+	if end, ok := r.runOut(); ok {
+		text = quotaSpanText(float64(end - r.Now))
+		if r.ResetAt > r.Now && end < r.ResetAt {
+			color = dialRed
+		}
+	} else if r.Rate > 0 {
+		text = ">1y"
+	}
+	const size = 6.0
+	w := textWidth(text, size) + 4
+	b.WriteString(fmt.Sprintf(
+		`<rect x="%.2f" y="%.2f" width="%.2f" height="%.2f" rx="1.5" fill="%s" fill-opacity="0.75"/>`,
+		x0+1, top+0.8, w, quotaBarH-1.6, svgRGB(chartPalette.Panel)))
+	b.WriteString(fmt.Sprintf(
+		`<text data-quota-runway="%s" x="%.2f" y="%.2f" font-family="-apple-system,Helvetica,Arial,sans-serif" font-size="%.1f" font-weight="700" fill="%s">%s</text>`,
+		svgTextEscape.Replace(text), x0+3, top+quotaBarH/2+size*0.36, size, svgRGB(color), svgTextEscape.Replace(text)))
+}
+
 // quotaPctText keeps one decimal below 10%, where a point matters.
 func quotaPctText(v float64) string {
 	if v >= 10 || v == 0 {
@@ -250,7 +329,14 @@ func (r quotaReading) summary() string {
 		}
 	}
 	if r.Rate > 0 && r.left() > 0 {
-		lines = append(lines, "Runs out after "+fmtRemaining(r.left()/r.Rate, true)+" of use at this speed")
+		line := "Runs out after " + fmtRemaining(r.left()/r.Rate, true) + " of use at this speed"
+		if end, ok := r.runOut(); ok {
+			line += " — " + fmtResetClockCompact(time.Unix(r.Now, 0), time.Unix(end, 0), true)
+			if r.ResetAt > r.Now && end >= r.ResetAt {
+				line += ", after the reset"
+			}
+		}
+		lines = append(lines, line)
 	}
 	return strings.Join(lines, "\n")
 }
@@ -502,6 +588,7 @@ func writeQuotaBar(b *strings.Builder, tips []systray.ImageTip, r quotaReading, 
 		}
 	}
 	region(0, restTo, "Left after that: "+quotaPctText(restTo))
+	writeQuotaRunway(b, r, x0, top)
 	// "Now" — where left meets spent.
 	b.WriteString(fmt.Sprintf(
 		`<line data-quota-now="true" x1="%.2f" y1="%.2f" x2="%.2f" y2="%.2f" stroke="%s" stroke-width="1"/>`,
