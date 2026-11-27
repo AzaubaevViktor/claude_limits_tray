@@ -34,6 +34,28 @@ const (
 	quotaSpentOpacity = 0.38 // spent stretches are faded
 )
 
+// quotaHorizons are the projections striped into what is left, nearest first.
+// The first is the plain rate for an hour; the rest count only working time,
+// the clock the pace is judged on.
+var quotaHorizons = []struct {
+	Label string
+	Secs  int64
+	Work  bool
+}{
+	{"1h", 3600, false},
+	{"24h", 24 * 3600, true},
+	{"2d", 2 * 24 * 3600, true},
+	{"3½d", 7 * 12 * 3600, true},
+	{"7d", 7 * 24 * 3600, true},
+}
+
+// quotaNext is what the current speed would spend over one horizon.
+type quotaNext struct {
+	Label  string
+	Secs   float64 // seconds of use the horizon holds
+	Amount float64 // % it would spend, not capped at what is left
+}
+
 // quotaReading is one provider's limiting window, read for the bar.
 type quotaReading struct {
 	Provider string // "Claude"
@@ -47,9 +69,8 @@ type quotaReading struct {
 	// (before that hour) were spent at, against the pace affordable then.
 	HourRatio, DayRatio float64
 	// Rate is the current burn in % per second (see runUseRate) and Ratio its
-	// speed against the affordable pace; NextHour and NextDay are what it would
-	// spend over the next hour and over the working time in the next 24 hours.
-	// They are not capped at what is left.
+	// speed against the affordable pace; Next is what it would spend over each
+	// of quotaHorizons, nearest first. NextHour and NextDay are its first two.
 	Rate       float64
 	RateKnown  bool
 	Ratio      float64
@@ -59,6 +80,7 @@ type quotaReading struct {
 	NextHour   float64
 	NextDay    float64
 	DayWork    float64 // working seconds in the next 24h
+	Next       []quotaNext
 	ResetAt    int64
 	Now        int64
 	WorkStart  int
@@ -87,8 +109,14 @@ func quotaReadingFrom(window string, p burnChartPanel, ws, we int) quotaReading 
 		r.Rate, r.RateKnown = math.Max(0, p.RecentRate), true
 		r.Ratio, r.RatioKnown = stripSpeed(p)
 		r.DayWork = workSecsBetween(p.Now, p.Now+24*3600, ws, we)
-		r.NextHour = r.Rate * 3600
-		r.NextDay = r.Rate * r.DayWork
+		for _, h := range quotaHorizons {
+			secs := float64(h.Secs)
+			if h.Work {
+				secs = workSecsBetween(p.Now, p.Now+h.Secs, ws, we)
+			}
+			r.Next = append(r.Next, quotaNext{Label: h.Label, Secs: secs, Amount: r.Rate * secs})
+		}
+		r.NextHour, r.NextDay = r.Next[0].Amount, r.Next[1].Amount
 	}
 	return r
 }
@@ -162,7 +190,7 @@ func trendWord(trend float64) string {
 // summary is the multi-line tooltip shared by every part of the bar.
 func (r quotaReading) summary() string {
 	if !r.Known {
-		return r.Provider + " " + r.Window + ": no data yet"
+		return strings.TrimSpace(r.Provider+" "+r.Window) + ": no data yet"
 	}
 	lines := []string{fmt.Sprintf("%s %s: %s left", r.Provider, r.Window, quotaPctText(r.left()))}
 	if r.ResetAt > r.Now {
@@ -182,10 +210,22 @@ func (r quotaReading) summary() string {
 		speed += ", " + trendWord(r.Trend)
 	}
 	lines = append(lines, "Current speed: "+speed)
-	lines = append(lines, fmt.Sprintf("At this speed: next hour %s, next 24h %s (working time %s–%s, %s of it)",
-		quotaPctText(r.NextHour), quotaPctText(r.NextDay),
+	parts := make([]string, 0, len(r.Next))
+	for _, n := range r.Next {
+		parts = append(parts, n.Label+" "+quotaPctText(n.Amount))
+	}
+	lines = append(lines, "At this speed, next: "+strings.Join(parts, " · "))
+	lines = append(lines, fmt.Sprintf("Beyond 1h only working time counts (%s–%s; %s of the next 24h)",
 		fmtHHMM(r.WorkStart), fmtHHMM(r.WorkEnd), fmtRemaining(r.DayWork, true)))
-	if r.Rate > 0 && r.NextDay >= r.left() {
+	if r.ResetAt > r.Now {
+		for _, n := range r.Next {
+			if n.Secs > 0 && workSecsBetween(r.Now, r.ResetAt, r.WorkStart, r.WorkEnd) < n.Secs && n.Label != "1h" {
+				lines = append(lines, "The window resets before the "+n.Label+" mark; the spend past it is the next window's")
+				break
+			}
+		}
+	}
+	if r.Rate > 0 && r.left() > 0 {
 		lines = append(lines, "Runs out after "+fmtRemaining(r.left()/r.Rate, true)+" of use at this speed")
 	}
 	return strings.Join(lines, "\n")
@@ -296,26 +336,82 @@ func writeQuotaSide(b *strings.Builder, tips []systray.ImageTip, r quotaReading,
 	}
 
 	// What the current speed would take next, striped into what is left from
-	// the "now" boundary leftwards.
-	hourStart := L - math.Min(r.NextHour, L)
-	dayStart := L - math.Min(r.NextDay, L)
-	if r.RateKnown {
-		writeHatch(b, "day", pos(dayStart), pos(hourStart), top, top+quotaBarH, r.leftColor())
-		writeHatch(b, "hour", pos(hourStart), pos(L), top, top+quotaBarH, r.nextHourColor())
-		region(hourStart, L, "Next hour at the current speed: "+quotaPctText(r.NextHour))
-		region(dayStart, hourStart, "Next 24h at the current speed: "+quotaPctText(r.NextDay)+" (working time only)")
-		hourLabel := "1h"
-		if r.TrendKnown && r.Trend > 0.1 {
-			hourLabel += "↑"
-		} else if r.TrendKnown && r.Trend < -0.1 {
-			hourLabel += "↓"
-		}
-		writeQuotaTick(b, "1h", hourLabel, pos(hourStart), top, r.nextHourColor(), r.NextHour >= L, "start")
-		writeQuotaTick(b, "24h", "24h", pos(dayStart), top, r.leftColor(), r.NextDay >= L, "end")
-	}
+	// the "now" boundary leftwards: nearest horizon first, each further one
+	// fainter. Labels that would collide with a nearer one are dropped; the
+	// tooltips still carry them. Once a horizon uses up more than is left, only
+	// it is marked (red, at the bar's start) and the further ones are moot.
 	restTo := L
 	if r.RateKnown {
-		restTo = dayStart
+		type tick struct {
+			id, label, anchor string
+			x                 float64
+			color             [3]int
+			over, show        bool
+		}
+		var ticks []tick
+		prev := L
+		for i, n := range r.Next {
+			start := L - math.Min(n.Amount, L)
+			over := n.Amount >= L
+			color, opacity := r.leftColor(), 1-0.15*float64(i-1)
+			if i == 0 {
+				color, opacity = r.nextHourColor(), 1
+			}
+			writeHatch(b, n.Label, pos(start), pos(prev), top, top+quotaBarH, color, opacity)
+			region(start, prev, fmt.Sprintf("Next %s at the current speed: %s", n.Label, quotaPctText(n.Amount)))
+			t := tick{id: n.Label, label: n.Label, anchor: "end", x: pos(start), color: color, over: over}
+			if i == 0 {
+				t.anchor = "start"
+				if r.TrendKnown && r.Trend > 0.1 {
+					t.label += "↑"
+				} else if r.TrendKnown && r.Trend < -0.1 {
+					t.label += "↓"
+				}
+			}
+			if over {
+				// It sits at the bar's start: label it inwards, over the bar.
+				t.label += " ✕"
+				t.anchor = "start"
+			}
+			ticks = append(ticks, t)
+			prev, restTo = start, start
+			if over {
+				break
+			}
+		}
+		// Labels are placed by priority — running out first, then the next
+		// hour, then nearest to furthest — and one that would collide with a
+		// placed label is dropped (its tooltip still has it).
+		order := make([]int, 0, len(ticks))
+		if last := len(ticks) - 1; last >= 0 && ticks[last].over {
+			order = append(order, last)
+		}
+		for i := range ticks {
+			if len(order) == 0 || order[0] != i {
+				order = append(order, i)
+			}
+		}
+		var placed [][2]float64
+		for _, i := range order {
+			t := &ticks[i]
+			w := textWidth(t.label, 5.5) + 2
+			span := [2]float64{t.x - w, t.x}
+			if t.anchor == "start" {
+				span = [2]float64{t.x, t.x + w}
+			}
+			t.show = true
+			for _, o := range placed {
+				if span[0] < o[1] && o[0] < span[1] {
+					t.show = false
+				}
+			}
+			if t.show {
+				placed = append(placed, span)
+			}
+		}
+		for _, t := range ticks {
+			writeQuotaTick(b, t.id, t.label, t.x, top, t.color, t.over, t.anchor, t.show)
+		}
 	}
 	region(0, restTo, "Left after that: "+quotaPctText(restTo))
 	// "Now" — where left meets spent.
@@ -332,12 +428,12 @@ func writeQuotaSide(b *strings.Builder, tips []systray.ImageTip, r quotaReading,
 
 // writeHatch stripes [x0, x1] of the bar with 45° lines over a darkened
 // stretch, clipped by hand so it does not depend on SVG patterns or clip paths.
-func writeHatch(b *strings.Builder, name string, x0, x1, top, bot float64, color [3]int) {
+func writeHatch(b *strings.Builder, name string, x0, x1, top, bot float64, color [3]int, opacity float64) {
 	if x1-x0 < 0.5 {
 		return
 	}
 	h := bot - top
-	b.WriteString(fmt.Sprintf(`<g data-quota-next="%s" stroke="%s" stroke-width="1.3" stroke-linecap="butt">`, name, svgRGB(color)))
+	b.WriteString(fmt.Sprintf(`<g data-quota-next="%s" stroke="%s" stroke-opacity="%.2f" stroke-width="1.3" stroke-linecap="butt">`, name, svgRGB(color), opacity))
 	b.WriteString(fmt.Sprintf(`<rect x="%.2f" y="%.2f" width="%.2f" height="%.2f" fill="%s" fill-opacity="0.6" stroke="none"/>`,
 		x0, top, x1-x0, h, svgRGB(chartPalette.Panel)))
 	const step = 3.2
@@ -354,14 +450,17 @@ func writeHatch(b *strings.Builder, name string, x0, x1, top, bot float64, color
 
 // writeQuotaTick marks where a projection ends, labelled above the bar. A
 // projection that would use up more than is left is drawn red at the bar's
-// start.
-func writeQuotaTick(b *strings.Builder, id, label string, px, top float64, color [3]int, over bool, anchor string) {
+// start; its label already carries the ✕.
+func writeQuotaTick(b *strings.Builder, id, label string, px, top float64, color [3]int, over bool, anchor string, showLabel bool) {
 	if over {
-		color, label = dialRed, label+" ✕"
+		color = dialRed
 	}
 	b.WriteString(fmt.Sprintf(
 		`<line data-quota-tick="%s" data-quota-over="%t" x1="%.2f" y1="%.2f" x2="%.2f" y2="%.2f" stroke="%s" stroke-width="1.4" stroke-linecap="round"/>`,
 		id, over, px, top-2.5, px, top+quotaBarH+2.5, svgRGB(color)))
+	if !showLabel {
+		return
+	}
 	dx := -1.5
 	if anchor == "start" {
 		dx = 1.5
@@ -380,7 +479,7 @@ func writeQuotaLegend(b *strings.Builder, xl, xr, y float64) {
 		anchor string
 	}{
 		{"◀ LEFT", xl, "start"},
-		{"COLOUR = SPEED · STRIPES = NEXT 1H / 24H", (xl + xr) / 2, "middle"},
+		{"COLOUR = SPEED · STRIPES = NEXT 1H … 7D", (xl + xr) / 2, "middle"},
 		{"SPENT ▶", xr, "end"},
 	} {
 		b.WriteString(fmt.Sprintf(

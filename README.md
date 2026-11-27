@@ -138,12 +138,16 @@ Codex on the right.
     and the 23 hours before it, each coloured by the **speed it was spent
     at**, then everything earlier in grey.
 
-  **Stripes** eat into what is left from the mark: the next hour at the
-  current speed, coloured by the **acceleration** (its tick reads `1h↑` while
-  speeding up, `1h↓` while easing off), then the next 24 hours of working
-  time. A tick that would use up more than is left turns red with `✕`. Hover
-  any part of the bar for the exact figures, the speed, and when the quota
-  runs out at that speed.
+  **Stripes** eat into what is left from the mark, one ticked stretch per
+  horizon at the current speed: `1h`, `24h`, `2d`, `3½d` and `7d`. The next
+  hour is coloured by the **acceleration** (its tick reads `1h↑` while
+  speeding up, `1h↓` while easing off); the rest by the speed, each further
+  one fainter, and counting working time only. The first horizon that would
+  use up more than is left is marked red with `✕` at the bar's start, and the
+  ones past it are left off. Where ticks crowd, nearer labels win, the `✕`
+  always shows. Hover any part of the bar for the exact figures, the speed,
+  when the quota runs out at that speed, and whether a mark lies past the
+  window's reset.
 - **Quota strip** under it — one row per real quota window
   (5h, 7d, credits). Each row has:
   - the **time to that window's reset** and the wall-clock moment it lands,
