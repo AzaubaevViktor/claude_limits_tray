@@ -21,6 +21,10 @@ func (item *MenuItem) SetIconSize(iconBytes []byte, width, height float64) {
 func (item *MenuItem) SetImageView(iconBytes []byte, width, height float64) {
 }
 
+// SetImageViewTips is a no-op on Linux.
+func (item *MenuItem) SetImageViewTips(tips []ImageTip, width, height float64) {
+}
+
 // MenuImageWidth has no measured row width to report on Linux.
 func MenuImageWidth() float64 { return 0 }
 

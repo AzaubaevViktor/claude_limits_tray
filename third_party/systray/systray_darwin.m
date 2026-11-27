@@ -63,9 +63,30 @@ static double gChartViewWidth = 0;
 // ChartView draws one image across a whole menu row.
 @interface ChartView : NSView
 @property (nonatomic, strong) NSImage* chart;
+// tipSpecs are the hover regions in image coordinates (origin top-left), each
+// @[x, y, w, h, text]; tipSize is the image size they are relative to. The
+// view owns the strings: a tooltip rect's owner is not retained by AppKit,
+// and an NSString owner answers with its own description, i.e. itself.
+@property (nonatomic, strong) NSArray* tipSpecs;
+@property (nonatomic) NSSize tipSize;
 @end
 
 @implementation ChartView
+- (void) layoutTips {
+  [self removeAllToolTips];
+  if (self.tipSpecs == nil || self.tipSize.width <= 0 || self.tipSize.height <= 0) {
+    return;
+  }
+  CGFloat sx = self.bounds.size.width / self.tipSize.width;
+  CGFloat sy = self.bounds.size.height / self.tipSize.height;
+  for (NSArray* spec in self.tipSpecs) {
+    CGFloat x = [spec[0] doubleValue], y = [spec[1] doubleValue];
+    CGFloat w = [spec[2] doubleValue], h = [spec[3] doubleValue];
+    CGFloat vy = self.isFlipped ? y * sy : (self.tipSize.height - y - h) * sy;
+    [self addToolTipRect:NSMakeRect(x * sx, vy, w * sx, h * sy) owner:spec[4] userData:NULL];
+  }
+}
+
 - (void) drawRect:(NSRect)dirtyRect {
   if (self.chart == nil) {
     return;
@@ -94,6 +115,7 @@ static double gChartViewWidth = 0;
 - (void) setFrameSize:(NSSize)newSize {
   [super setFrameSize:newSize];
   [self measureRow];
+  [self layoutTips];
 }
 @end
 
@@ -320,6 +342,22 @@ NSMenuItem *find_menu_item(NSMenu *ourMenu, NSNumber *menuId) {
   [view setNeedsDisplay:YES];
 }
 
+// setMenuItemImageTips: args are @[specs, menuId, width, height]. Applies to a
+// row that already has a ChartView; set the image first.
+- (void) setMenuItemImageTips:(NSArray*)args {
+  NSMenuItem* menuItem = find_menu_item(menu, [args objectAtIndex:1]);
+  if (menuItem == NULL) {
+    return;
+  }
+  ChartView* view = (ChartView*)menuItem.view;
+  if (![view isKindOfClass:[ChartView class]]) {
+    return;
+  }
+  view.tipSpecs = [args objectAtIndex:0];
+  view.tipSize = NSMakeSize([[args objectAtIndex:2] doubleValue], [[args objectAtIndex:3] doubleValue]);
+  [view layoutTips];
+}
+
 - (void) show_menu_item:(NSNumber*) menuId
 {
   NSMenuItem* menuItem = find_menu_item(menu, menuId);
@@ -480,6 +518,30 @@ void setMenuItemImageView(const char* iconBytes, int length, int menuId, double 
     runInMainThread(@selector(setMenuItemImageView:),
                     @[image, [NSNumber numberWithInt:menuId],
                       [NSNumber numberWithDouble:w], [NSNumber numberWithDouble:h]]);
+  }
+}
+
+// setMenuItemImageTips takes the tips encoded by encodeImageTips (records
+// split by 0x1e, fields by 0x1f) and frees the string.
+void setMenuItemImageTips(char* cspec, int menuId, double width, double height) {
+  @autoreleasepool {
+    NSString* all = [[NSString alloc] initWithCString:cspec encoding:NSUTF8StringEncoding];
+    free(cspec);
+    NSMutableArray* specs = [NSMutableArray array];
+    if (all.length > 0) {
+      for (NSString* rec in [all componentsSeparatedByString:@"\x1e"]) {
+        NSArray* f = [rec componentsSeparatedByString:@"\x1f"];
+        if (f.count != 5) {
+          continue;
+        }
+        [specs addObject:@[@([f[0] doubleValue]), @([f[1] doubleValue]),
+                           @([f[2] doubleValue]), @([f[3] doubleValue]),
+                           [f[4] copy]]];
+      }
+    }
+    runInMainThread(@selector(setMenuItemImageTips:),
+                    @[specs, [NSNumber numberWithInt:menuId],
+                      [NSNumber numberWithDouble:width], [NSNumber numberWithDouble:height]]);
   }
 }
 

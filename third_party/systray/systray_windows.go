@@ -909,6 +909,10 @@ func (item *MenuItem) SetImageView(iconBytes []byte, width, height float64) {
 	item.SetIcon(iconBytes)
 }
 
+// SetImageViewTips: the Windows fallback draws a plain icon, with no regions.
+func (item *MenuItem) SetImageViewTips(tips []ImageTip, width, height float64) {
+}
+
 // MenuImageWidth has no measured row width to report on Windows.
 func MenuImageWidth() float64 { return 0 }
 

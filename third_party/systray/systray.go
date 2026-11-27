@@ -6,6 +6,7 @@ package systray
 import (
 	"fmt"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -160,6 +161,26 @@ func (item *MenuItem) AddSubMenuItemCheckbox(title string, tooltip string, check
 func (item *MenuItem) SetTitle(title string) {
 	item.title = title
 	item.update()
+}
+
+// ImageTip is one hover region of an image row (see SetImageViewTips).
+type ImageTip struct {
+	X, Y, W, H float64
+	Text       string
+}
+
+// encodeImageTips flattens tips for the native side: one record per tip,
+// separated by RS (0x1e), fields by US (0x1f). Neither occurs in tooltip text.
+func encodeImageTips(tips []ImageTip) string {
+	var b strings.Builder
+	for i, t := range tips {
+		if i > 0 {
+			b.WriteByte(0x1e)
+		}
+		text := strings.NewReplacer("\x1e", " ", "\x1f", " ").Replace(t.Text)
+		fmt.Fprintf(&b, "%.2f\x1f%.2f\x1f%.2f\x1f%.2f\x1f%s", t.X, t.Y, t.W, t.H, text)
+	}
+	return b.String()
 }
 
 // SetTooltip set the tooltip to show when mouse hover

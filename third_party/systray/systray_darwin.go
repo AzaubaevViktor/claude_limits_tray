@@ -86,6 +86,14 @@ func (item *MenuItem) SetImageView(iconBytes []byte, width, height float64) {
 	C.setMenuItemImageView(cstr, (C.int)(len(iconBytes)), C.int(item.id), C.double(width), C.double(height))
 }
 
+// SetImageViewTips gives parts of a row set with SetImageView their own hover
+// tooltips. Rectangles are in the image's own coordinates (origin top-left,
+// width x height as passed to SetImageView), so they follow the artwork if the
+// row is stretched. Each call replaces the previous set; nil clears them.
+func (item *MenuItem) SetImageViewTips(tips []ImageTip, width, height float64) {
+	C.setMenuItemImageTips(C.CString(encodeImageTips(tips)), C.int(item.id), C.double(width), C.double(height))
+}
+
 // MenuImageWidth is how wide a row set with SetImageView may draw, measured
 // the last time one was laid out; 0 before the menu has ever been opened.
 // Render at this width to fill the dropdown exactly.
