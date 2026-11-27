@@ -129,7 +129,7 @@ Codex on the right.
 
 - **Quota left** at the very top of the menu — for each provider, the % left
   of its limiting window (the weekly one when there is one) as a big number
-  and a bar. The bar runs from the future on the left to the past on the
+  and two bars. Each bar runs from the future on the left to the past on the
   right, with a white mark for *now* between them:
   - **left of the mark, solid** — what is left, coloured by the **current
     speed** against the affordable pace (purple → green → yellow → red, the
@@ -139,15 +139,20 @@ Codex on the right.
     at**, then everything earlier in grey.
 
   **Stripes** eat into what is left from the mark, one ticked stretch per
-  horizon at the current speed: `1h`, `24h`, `2d`, `3½d` and `7d`. The next
-  hour is coloured by the **acceleration** (its tick reads `1h↑` while
+  horizon at the current speed: `1h`, `24h`, `2d`, `3½d`, and the window's
+  own **reset** (`↻3d` — the time left until it) in its place among them. The
+  next hour is coloured by the **acceleration** (its tick reads `1h↑` while
   speeding up, `1h↓` while easing off); the rest by the speed, each further
   one fainter, and counting working time only. The first horizon that would
   use up more than is left is marked red with `✕` at the bar's start, and the
-  ones past it are left off. Where ticks crowd, nearer labels win, the `✕`
-  always shows. Hover any part of the bar for the exact figures, the speed,
-  when the quota runs out at that speed, and whether a mark lies past the
-  window's reset.
+  ones past it are left off. Where ticks crowd, the reset's label wins, then
+  the `✕`, then nearer ones.
+
+  The **top bar** is the whole window. The **bottom bar** enlarges only what
+  is left plus the last hour's spend, with the same marks, so the next hours
+  are readable even when they are a sliver of the week. Hover any part of
+  either bar for the exact figures, the speed, when the quota runs out at
+  that speed, and whether a mark lies past the reset.
 - **Quota strip** under it — one row per real quota window
   (5h, 7d, credits). Each row has:
   - the **time to that window's reset** and the wall-clock moment it lands,

@@ -15,28 +15,32 @@ import (
 //
 //	[ left ......... ▨ next 24h ▨ next 1h | last 1h | last 24h | earlier ]
 //
-// What is left is solid; what is spent is faded. Colours are speeds, on the
+// Under it a second bar enlarges just what is left plus the last hour's spend,
+// with the same marks, so the near future reads at full width. What is left is
+// solid; what is spent is faded. Colours are speeds, on the
 // same scale as the speed bar and the charts (see burnColor): what is left is
 // coloured by the current speed, each spent stretch by the speed it was spent
 // at, and the next hour's stripes by the acceleration (see trendColor) — where
 // the current speed is heading. Each part has its own hover tooltip.
 
 const (
-	quotaCardH   = 40.0
+	quotaCardH   = 54.0
 	quotaPad     = 8.0
 	quotaHeadY   = 11.0 // caption baseline
-	quotaNumY    = 32.0 // big number baseline
-	quotaNumSize = 18.0
-	quotaNumCol  = 74.0 // number column width; the bar starts after it
-	quotaBarY    = 27.0 // bar centre
-	quotaBarH    = 9.0
+	quotaNumY    = 42.0 // big number baseline
+	quotaNumSize = 26.0
+	quotaNumCol  = 86.0 // number column width; the bars start after it
+	quotaBarTop  = 20.0 // the whole window
+	quotaZoomTop = 39.0 // what is left and the last hour, enlarged
+	quotaBarH    = 8.0
 
 	quotaSpentOpacity = 0.38 // spent stretches are faded
 )
 
 // quotaHorizons are the projections striped into what is left, nearest first.
 // The first is the plain rate for an hour; the rest count only working time,
-// the clock the pace is judged on.
+// the clock the pace is judged on. The window's own reset is added to them
+// (see quotaReadingFrom) in its place by length.
 var quotaHorizons = []struct {
 	Label string
 	Secs  int64
@@ -46,7 +50,6 @@ var quotaHorizons = []struct {
 	{"24h", 24 * 3600, true},
 	{"2d", 2 * 24 * 3600, true},
 	{"3½d", 7 * 12 * 3600, true},
-	{"7d", 7 * 24 * 3600, true},
 }
 
 // quotaNext is what the current speed would spend over one horizon.
@@ -54,6 +57,7 @@ type quotaNext struct {
 	Label  string
 	Secs   float64 // seconds of use the horizon holds
 	Amount float64 // % it would spend, not capped at what is left
+	Reset  bool    // the horizon is the window's reset
 }
 
 // quotaReading is one provider's limiting window, read for the bar.
@@ -115,6 +119,18 @@ func quotaReadingFrom(window string, p burnChartPanel, ws, we int) quotaReading 
 				secs = workSecsBetween(p.Now, p.Now+h.Secs, ws, we)
 			}
 			r.Next = append(r.Next, quotaNext{Label: h.Label, Secs: secs, Amount: r.Rate * secs})
+		}
+		if p.ResetAt > p.Now {
+			secs := workSecsBetween(p.Now, p.ResetAt, ws, we)
+			label := "↻" + strings.ToLower(quotaDurationText(float64(p.ResetAt-p.Now), true))
+			at := len(r.Next)
+			for i, n := range r.Next {
+				if i > 0 && secs < n.Secs {
+					at = i
+					break
+				}
+			}
+			r.Next = append(r.Next[:at], append([]quotaNext{{Label: label, Secs: secs, Amount: r.Rate * secs, Reset: true}}, r.Next[at:]...)...)
 		}
 		r.NextHour, r.NextDay = r.Next[0].Amount, r.Next[1].Amount
 	}
@@ -217,9 +233,16 @@ func (r quotaReading) summary() string {
 	lines = append(lines, "At this speed, next: "+strings.Join(parts, " · "))
 	lines = append(lines, fmt.Sprintf("Beyond 1h only working time counts (%s–%s; %s of the next 24h)",
 		fmtHHMM(r.WorkStart), fmtHHMM(r.WorkEnd), fmtRemaining(r.DayWork, true)))
+	for _, n := range r.Next {
+		if n.Reset {
+			lines = append(lines, fmt.Sprintf("Until the reset (%s): %s at this speed",
+				fmtResetClockCompact(time.Unix(r.Now, 0), time.Unix(r.ResetAt, 0), true), quotaPctText(n.Amount)))
+		}
+	}
 	if r.ResetAt > r.Now {
+		resetSecs := workSecsBetween(r.Now, r.ResetAt, r.WorkStart, r.WorkEnd)
 		for _, n := range r.Next {
-			if n.Secs > 0 && workSecsBetween(r.Now, r.ResetAt, r.WorkStart, r.WorkEnd) < n.Secs && n.Label != "1h" {
+			if !n.Reset && n.Label != "1h" && n.Secs > resetSecs {
 				lines = append(lines, "The window resets before the "+n.Label+" mark; the spend past it is the next window's")
 				break
 			}
@@ -278,22 +301,40 @@ func writeQuotaSide(b *strings.Builder, tips []systray.ImageTip, r quotaReading,
 	b.WriteString(fmt.Sprintf(
 		`<text data-quota-left="%s" x="%.2f" y="%.2f" font-family="-apple-system,Helvetica,Arial,sans-serif" font-size="%.1f" font-weight="700" fill="%s">%s</text>`,
 		svgTextEscape.Replace(number), x+quotaPad, quotaNumY, quotaNumSize, svgRGB(chartPalette.Text), svgTextEscape.Replace(number)))
-	if r.Known {
-		b.WriteString(fmt.Sprintf(
-			`<text x="%.2f" y="%.2f" font-family="-apple-system,Helvetica,Arial,sans-serif" font-size="6" font-weight="600" letter-spacing="0.2" fill="%s">LEFT</text>`,
-			x+quotaPad+textWidth(number, quotaNumSize)+3, quotaNumY, svgRGB(chartPalette.Caption)))
-	}
 	tips = append(tips, systray.ImageTip{X: x, Y: 0, W: quotaNumCol, H: quotaCardH, Text: summary})
 
 	x0, x1 := x+quotaNumCol, x+width-quotaPad
-	top := quotaBarY - quotaBarH/2
-	b.WriteString(fmt.Sprintf(
-		`<rect data-quota-track="true" x="%.2f" y="%.2f" width="%.2f" height="%.2f" rx="2" fill="%s"/>`,
-		x0, top, x1-x0, quotaBarH, svgRGB(chartPalette.Track)))
 	if !r.Known {
+		for _, top := range []float64{quotaBarTop, quotaZoomTop} {
+			writeQuotaTrack(b, "", x0, x1, top)
+		}
 		return append(tips, systray.ImageTip{X: x0, Y: 0, W: x1 - x0, H: quotaCardH, Text: summary})
 	}
-	pos := func(pct float64) float64 { return x0 + (x1-x0)*clamp(pct, 0, 100)/100 }
+	tips = writeQuotaBar(b, tips, r, false, x0, x1, quotaBarTop, summary)
+	return writeQuotaBar(b, tips, r, true, x0, x1, quotaZoomTop, summary)
+}
+
+func writeQuotaTrack(b *strings.Builder, name string, x0, x1, top float64) {
+	b.WriteString(fmt.Sprintf(
+		`<rect data-quota-track="%s" x="%.2f" y="%.2f" width="%.2f" height="%.2f" rx="2" fill="%s"/>`,
+		name, x0, top, x1-x0, quotaBarH, svgRGB(chartPalette.Track)))
+}
+
+// writeQuotaBar draws one bar of the card. The main bar spans the whole
+// window; the zoomed one only what is left plus the last hour's spend, so the
+// near projections and the last hour get the full width to read in.
+func writeQuotaBar(b *strings.Builder, tips []systray.ImageTip, r quotaReading, zoom bool, x0, x1, top float64, summary string) []systray.ImageTip {
+	name, scale, note := "main", 100.0, ""
+	if zoom {
+		name, scale, note = "zoom", r.left()+r.Hour, " (enlarged: what is left and the last hour)"
+	}
+	writeQuotaTrack(b, name, x0, x1, top)
+	if scale <= 0 {
+		return tips
+	}
+	b.WriteString(fmt.Sprintf(`<g data-quota-bar="%s">`, name))
+	defer b.WriteString(`</g>`)
+	pos := func(pct float64) float64 { return x0 + (x1-x0)*clamp(pct, 0, scale)/scale }
 	region := func(from, to float64, head string) {
 		if to-from <= 0 {
 			return
@@ -303,7 +344,7 @@ func writeQuotaSide(b *strings.Builder, tips []systray.ImageTip, r quotaReading,
 			mid := (ax + bx) / 2
 			ax, bx = mid-1.5, mid+1.5
 		}
-		tips = append(tips, systray.ImageTip{X: ax, Y: top - 6, W: bx - ax, H: quotaBarH + 12, Text: head + "\n\n" + summary})
+		tips = append(tips, systray.ImageTip{X: ax, Y: top - 6, W: bx - ax, H: quotaBarH + 9, Text: head + note + "\n\n" + summary})
 	}
 
 	// Left of "now" what is left, right of it what is spent, newest first.
@@ -319,9 +360,19 @@ func writeQuotaSide(b *strings.Builder, tips []systray.ImageTip, r quotaReading,
 		{"left", 0, L, r.leftColor(), 0.9, ""},
 		{"hour", L, L + r.Hour, burnColor(r.HourRatio), quotaSpentOpacity,
 			fmt.Sprintf("Spent in the last hour: %s, at %s the affordable pace", quotaPctText(r.Hour), speedRatioText(r.HourRatio))},
-		{"day", L + r.Hour, L + r.Day, burnColor(r.DayRatio), quotaSpentOpacity,
-			fmt.Sprintf("Spent in the 23 hours before that: %s, at %s the affordable pace", quotaPctText(day), speedRatioText(r.DayRatio))},
-		{"earlier", L + r.Day, 100, chartPalette.Faint, quotaSpentOpacity, "Spent earlier in this window: " + quotaPctText(earlier)},
+	}
+	if !zoom {
+		segs = append(segs, []struct {
+			name     string
+			from, to float64
+			color    [3]int
+			opacity  float64
+			tip      string
+		}{
+			{"day", L + r.Hour, L + r.Day, burnColor(r.DayRatio), quotaSpentOpacity,
+				fmt.Sprintf("Spent in the 23 hours before that: %s, at %s the affordable pace", quotaPctText(day), speedRatioText(r.DayRatio))},
+			{"earlier", L + r.Day, 100, chartPalette.Faint, quotaSpentOpacity, "Spent earlier in this window: " + quotaPctText(earlier)},
+		}...)
 	}
 	for _, s := range segs {
 		if s.to-s.from <= 0 {
@@ -337,16 +388,15 @@ func writeQuotaSide(b *strings.Builder, tips []systray.ImageTip, r quotaReading,
 
 	// What the current speed would take next, striped into what is left from
 	// the "now" boundary leftwards: nearest horizon first, each further one
-	// fainter. Labels that would collide with a nearer one are dropped; the
-	// tooltips still carry them. Once a horizon uses up more than is left, only
-	// it is marked (red, at the bar's start) and the further ones are moot.
+	// fainter. Once a horizon uses up more than is left, only it is marked
+	// (red, at the bar's start) and the further ones are moot.
 	restTo := L
 	if r.RateKnown {
 		type tick struct {
 			id, label, anchor string
 			x                 float64
 			color             [3]int
-			over, show        bool
+			over, show, reset bool
 		}
 		var ticks []tick
 		prev := L
@@ -358,8 +408,16 @@ func writeQuotaSide(b *strings.Builder, tips []systray.ImageTip, r quotaReading,
 				color, opacity = r.nextHourColor(), 1
 			}
 			writeHatch(b, n.Label, pos(start), pos(prev), top, top+quotaBarH, color, opacity)
-			region(start, prev, fmt.Sprintf("Next %s at the current speed: %s", n.Label, quotaPctText(n.Amount)))
-			t := tick{id: n.Label, label: n.Label, anchor: "end", x: pos(start), color: color, over: over}
+			head := fmt.Sprintf("Next %s at the current speed: %s", n.Label, quotaPctText(n.Amount))
+			if n.Reset {
+				head = fmt.Sprintf("Until the reset (%s): %s at the current speed",
+					fmtResetClockCompact(time.Unix(r.Now, 0), time.Unix(r.ResetAt, 0), true), quotaPctText(n.Amount))
+			}
+			region(start, prev, head)
+			t := tick{id: n.Label, label: n.Label, anchor: "end", x: pos(start), color: color, over: over, reset: n.Reset}
+			if n.Reset {
+				t.id, t.color = "reset", chartPalette.Text
+			}
 			if i == 0 {
 				t.anchor = "start"
 				if r.TrendKnown && r.Trend > 0.1 {
@@ -379,15 +437,22 @@ func writeQuotaSide(b *strings.Builder, tips []systray.ImageTip, r quotaReading,
 				break
 			}
 		}
-		// Labels are placed by priority — running out first, then the next
-		// hour, then nearest to furthest — and one that would collide with a
-		// placed label is dropped (its tooltip still has it).
-		order := make([]int, 0, len(ticks))
-		if last := len(ticks) - 1; last >= 0 && ticks[last].over {
-			order = append(order, last)
+		// Labels are placed by priority — the reset first, then running out,
+		// then the next hour, then nearest to furthest — and one that would
+		// collide with a placed label is dropped (its tooltip still has it).
+		var order []int
+		for i, t := range ticks {
+			if t.reset {
+				order = append(order, i)
+			}
 		}
-		for i := range ticks {
-			if len(order) == 0 || order[0] != i {
+		for i, t := range ticks {
+			if t.over && !t.reset {
+				order = append(order, i)
+			}
+		}
+		for i, t := range ticks {
+			if !t.over && !t.reset {
 				order = append(order, i)
 			}
 		}
@@ -395,6 +460,12 @@ func writeQuotaSide(b *strings.Builder, tips []systray.ImageTip, r quotaReading,
 		for _, i := range order {
 			t := &ticks[i]
 			w := textWidth(t.label, 5.5) + 2
+			// A label that would hang off either end of the bar turns inwards.
+			if t.anchor == "start" && t.x+w > x1 {
+				t.anchor = "end"
+			} else if t.anchor == "end" && t.x-w < x0 {
+				t.anchor = "start"
+			}
 			span := [2]float64{t.x - w, t.x}
 			if t.anchor == "start" {
 				span = [2]float64{t.x, t.x + w}
@@ -479,7 +550,7 @@ func writeQuotaLegend(b *strings.Builder, xl, xr, y float64) {
 		anchor string
 	}{
 		{"◀ LEFT", xl, "start"},
-		{"COLOUR = SPEED · STRIPES = NEXT 1H … 7D", (xl + xr) / 2, "middle"},
+		{"COLOUR = SPEED · STRIPES = NEXT", (xl + xr) / 2, "middle"},
 		{"SPENT ▶", xr, "end"},
 	} {
 		b.WriteString(fmt.Sprintf(

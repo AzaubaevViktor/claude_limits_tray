@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/xml"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -74,20 +75,21 @@ func TestQuotaBarsDrawSegmentsProjectionsAndTips(t *testing.T) {
 		`data-quota-seg="earlier"`, `data-quota-seg="day"`, `data-quota-seg="hour"`, `data-quota-seg="left"`,
 		`data-quota-next="1h"`, `data-quota-next="24h"`,
 		`data-quota-tick="1h"`, `data-quota-tick="24h"`, `data-quota-tick="2d" data-quota-over="true"`,
+		`data-quota-track="main"`, `data-quota-track="zoom"`, `<g data-quota-bar="zoom">`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %s", want)
 		}
 	}
-	// Number, hour, day, earlier, next 1h, 24h and 2d (which already runs past
-	// what is left, so nothing further and no rest) — plus the unknown side's
-	// number and bar.
-	// Running out is the one label that never yields to a nearer one.
+	// Running out is a label that never yields to a nearer one.
 	if !strings.Contains(out, `>2d ✕</text>`) {
 		t.Fatal("the run-out label should always be drawn")
 	}
-	if len(tips) != 9 {
-		t.Fatalf("want 9 hover regions, got %d", len(tips))
+	// Main bar: number, hour, day, earlier, next 1h, 24h and 2d (which already
+	// runs past what is left, so nothing further and no rest). Zoomed bar: hour,
+	// 1h, 24h, 2d. Plus the unknown side's number and bar.
+	if len(tips) != 13 {
+		t.Fatalf("want 13 hover regions, got %d", len(tips))
 	}
 	if tips[len(tips)-1].Text != "Codex: no data yet" {
 		t.Fatalf("unknown side tooltip %q", tips[len(tips)-1].Text)
@@ -97,7 +99,7 @@ func TestQuotaBarsDrawSegmentsProjectionsAndTips(t *testing.T) {
 			t.Fatalf("tip outside the image: %+v", tip)
 		}
 	}
-	if !strings.Contains(tips[0].Text, "next: 1h 2.0% · 24h 24% · 2d 48% · 3½d 90% · 7d 168%") {
+	if !strings.Contains(tips[0].Text, "next: 1h 2.0% · 24h 24% · 2d 48% · ↻3d 72% · 3½d 90%") {
 		t.Fatalf("summary should state both projections: %q", tips[0].Text)
 	}
 }
@@ -136,7 +138,7 @@ func TestQuotaBarPutsLeftFirstAndColoursBySpeed(t *testing.T) {
 		last = i
 	}
 	for _, want := range []string{
-		`data-quota-seg="left" data-quota-pct="30.00" x="74.00"`, // starts at the bar's left edge
+		`data-quota-seg="left" data-quota-pct="30.00" x="86.00"`, // starts at the bar's left edge
 		`fill="` + svgRGB(burnColor(r.HourRatio)) + `" fill-opacity="0.38"`,
 		`fill="` + svgRGB(burnColor(r.DayRatio)) + `" fill-opacity="0.38"`,
 		`fill="` + svgRGB(burnColor(r.Ratio)) + `" fill-opacity="0.90"`,
@@ -148,8 +150,9 @@ func TestQuotaBarPutsLeftFirstAndColoursBySpeed(t *testing.T) {
 	}
 }
 
-// At a slow speed every horizon fits in what is left: five ticks, nearest
-// first, none flagged, and the window's reset noted when a mark lies past it.
+// At a slow speed every horizon fits in what is left: five ticks with the
+// reset among them, nearest first, none flagged, the reset's label winning a
+// collision, and the reset noted when a mark lies past it.
 func TestQuotaBarMarksEveryHorizonWhenTheyFit(t *testing.T) {
 	now := time.Date(2026, 6, 25, 12, 0, 0, 0, time.Local).Unix()
 	p := quotaTestPanel(now)
@@ -158,7 +161,8 @@ func TestQuotaBarMarksEveryHorizonWhenTheyFit(t *testing.T) {
 	svg, _, tips := renderQuotaBars(r, quotaReading{Provider: "Codex"})
 	out := string(svg)
 	last := -1
-	for _, h := range []string{"1h", "24h", "2d", "3½d", "7d"} {
+	// The reset (Sunday noon, 36 working hours away) sits between 2d and 3½d.
+	for _, h := range []string{"1h", "24h", "2d", "reset", "3½d"} {
 		want := `data-quota-tick="` + h + `" data-quota-over="false"`
 		i := strings.Index(out, want)
 		if i < 0 || i < last {
@@ -166,7 +170,37 @@ func TestQuotaBarMarksEveryHorizonWhenTheyFit(t *testing.T) {
 		}
 		last = i
 	}
+	// 3½d lands 1.8% past the reset, closer than its label is wide: the
+	// reset's label wins on the main bar.
+	if got := countSubstr(out, `>↻3d</text>`); got != 2 {
+		t.Fatalf("want the reset labelled on both bars, got %d", got)
+	}
+	if got := countSubstr(out, `>3½d</text>`); got > 1 {
+		t.Fatalf("3½d should yield to the reset on the main bar, labelled %d times", got)
+	}
 	if !strings.Contains(tips[0].Text, "resets before the 3½d mark") {
 		t.Fatalf("a 3-day reset should be noted against the 3½d mark: %q", tips[0].Text)
+	}
+}
+
+// The zoomed bar spans only what is left and the last hour: its "now" mark
+// sits where 30 of 32 lands, and it carries no older spend.
+func TestQuotaZoomBarShowsLeftAndLastHour(t *testing.T) {
+	now := time.Date(2026, 6, 25, 12, 0, 0, 0, time.Local).Unix()
+	r := quotaReadingFrom("7d", quotaTestPanel(now), 9*60, 21*60)
+	svg, _, _ := renderQuotaBars(r, quotaReading{Provider: "Codex"})
+	out := string(svg)
+	zoom := out[strings.Index(out, `<g data-quota-bar="zoom">`):]
+	zoom = zoom[:strings.Index(zoom, `data-quota-now`)]
+	if strings.Contains(zoom, `data-quota-seg="day"`) || strings.Contains(zoom, `data-quota-seg="earlier"`) {
+		t.Fatal("the zoomed bar should hold only what is left and the last hour")
+	}
+	if !strings.Contains(zoom, fmt.Sprintf(`data-quota-seg="hour" data-quota-pct="%.2f"`, r.Hour)) {
+		t.Fatalf("the zoomed bar should show the last hour: %s", zoom)
+	}
+	x0, x1 := quotaNumCol, (pairedChartWidth-2*chartMargin-8)/2-quotaPad
+	want := fmt.Sprintf(`data-quota-now="true" x1="%.2f"`, x0+(x1-x0)*r.left()/(r.left()+r.Hour))
+	if !strings.Contains(out, want) {
+		t.Fatalf("zoomed now mark should be at %s", want)
 	}
 }
