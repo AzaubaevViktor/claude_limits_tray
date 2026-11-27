@@ -150,7 +150,8 @@ Codex on the right.
 
   The **top bar** is the whole window. The **bottom bar** enlarges only what
   is left plus the last hour's spend, with the same marks, so the next hours
-  are readable even when they are a sliver of the week. Hover any part of
+  are readable even when they are a sliver of the week; a faint band runs
+  from that stretch of the top bar down to the bottom one. Hover any part of
   either bar for the exact figures, the speed, when the quota runs out at
   that speed, and whether a mark lies past the reset.
 - **Quota strip** under it — one row per real quota window

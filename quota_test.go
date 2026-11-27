@@ -204,3 +204,25 @@ func TestQuotaZoomBarShowsLeftAndLastHour(t *testing.T) {
 		t.Fatalf("zoomed now mark should be at %s", want)
 	}
 }
+
+// A faint band links the bars: from the top bar's left edge and the end of
+// the last hour's spend down to the bottom bar's two ends. No data, no band.
+func TestQuotaFunnelLinksTheBars(t *testing.T) {
+	now := time.Date(2026, 6, 25, 12, 0, 0, 0, time.Local).Unix()
+	r := quotaReadingFrom("7d", quotaTestPanel(now), 9*60, 21*60)
+	svg, _, _ := renderQuotaBars(r, quotaReading{Provider: "Codex"})
+	out := string(svg)
+	x0, x1 := quotaNumCol, (pairedChartWidth-2*chartMargin-8)/2-quotaPad
+	edge := x0 + (x1-x0)*(r.left()+r.Hour)/100
+	want := fmt.Sprintf(`points="%.2f,%.2f %.2f,%.2f %.2f,%.2f %.2f,%.2f"`,
+		x0, quotaBarTop+quotaBarH, edge, quotaBarTop+quotaBarH, x1, quotaZoomTop, x0, quotaZoomTop)
+	if !strings.Contains(out, want) {
+		t.Fatalf("funnel should be %s", want)
+	}
+	if got := countSubstr(out, `data-quota-funnel="true"`); got != 1 {
+		t.Fatalf("want one funnel (none for the side with no data), got %d", got)
+	}
+	if strings.Index(out, `data-quota-funnel`) > strings.Index(out, `data-quota-track="main"`) {
+		t.Fatal("the funnel should sit behind the bars")
+	}
+}

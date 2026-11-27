@@ -34,7 +34,8 @@ const (
 	quotaZoomTop = 39.0 // what is left and the last hour, enlarged
 	quotaBarH    = 8.0
 
-	quotaSpentOpacity = 0.38 // spent stretches are faded
+	quotaSpentOpacity  = 0.38 // spent stretches are faded
+	quotaFunnelOpacity = 0.07 // the band linking the bars, barely there
 )
 
 // quotaHorizons are the projections striped into what is left, nearest first.
@@ -310,8 +311,24 @@ func writeQuotaSide(b *strings.Builder, tips []systray.ImageTip, r quotaReading,
 		}
 		return append(tips, systray.ImageTip{X: x0, Y: 0, W: x1 - x0, H: quotaCardH, Text: summary})
 	}
+	writeQuotaFunnel(b, r, x0, x1)
 	tips = writeQuotaBar(b, tips, r, false, x0, x1, quotaBarTop, summary)
 	return writeQuotaBar(b, tips, r, true, x0, x1, quotaZoomTop, summary)
+}
+
+// writeQuotaFunnel is the faint band behind the two bars that says which part
+// of the top bar the bottom one enlarges: from the top bar's left edge and the
+// end of the last hour's spend down to the bottom bar's two ends.
+func writeQuotaFunnel(b *strings.Builder, r quotaReading, x0, x1 float64) {
+	span := r.left() + r.Hour
+	if span <= 0 {
+		return
+	}
+	edge := x0 + (x1-x0)*clamp(span, 0, 100)/100
+	b.WriteString(fmt.Sprintf(
+		`<polygon data-quota-funnel="true" points="%.2f,%.2f %.2f,%.2f %.2f,%.2f %.2f,%.2f" fill="%s" fill-opacity="%.2f"/>`,
+		x0, quotaBarTop+quotaBarH, edge, quotaBarTop+quotaBarH, x1, quotaZoomTop, x0, quotaZoomTop,
+		svgRGB(chartPalette.Text), quotaFunnelOpacity))
 }
 
 func writeQuotaTrack(b *strings.Builder, name string, x0, x1, top float64) {
