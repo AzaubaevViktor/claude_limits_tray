@@ -127,7 +127,20 @@ Codex on the right.
 
 ### How fast it is burning
 
-- **Quota strip** at the top of the menu — one row per real quota window
+- **Quota left** at the very top of the menu — for each provider, the % left
+  of its limiting window (the weekly one when there is one) as a big number
+  and a bar. The bar reads left to right:
+  - **grey** — spent earlier in the window;
+  - **blue** — spent in the last 24 hours;
+  - **yellow** — spent in the last hour;
+  - **green** — what is left.
+
+  Over the green, **stripes** in the same colours show what the current rate
+  would take next: yellow for the next hour, blue for the next 24 hours of
+  working time, each ending in a labelled tick. A tick that would run past the
+  end turns red with `✕`. Hover any part of the bar for the exact figures, the
+  rate, and when the quota runs out at that rate.
+- **Quota strip** under it — one row per real quota window
   (5h, 7d, credits). Each row has:
   - the **time to that window's reset** and the wall-clock moment it lands,
     ticking every second;
@@ -314,7 +327,9 @@ A single Go program (SVG icon rendering, menu bar via a repo-local patched
 - `credits.go` — credit budgets (Claude extra usage / spend, Codex balance),
   their runway projection, and the credits menu text.
 - `history.go` — per-series utilisation log and the burn-history charts.
-- `strip.go` — the quota strip above them: reset countdowns and speed bars.
+- `quota.go` — the quota-left bar at the very top: spend by recency and the
+  next hour / next 24h at the current rate, with hover tooltips.
+- `strip.go` — the quota strip above the charts: reset countdowns and speed bars.
 - `dial.go` — `renderDial`, the SVG icon drawn from the `SEGMENTS` table.
 - `pulse.go` — the spend-pulse animation: burst envelope, shockwave and sparks.
 - `overlay.go` — paints that burst in a window around the menu-bar icon.
