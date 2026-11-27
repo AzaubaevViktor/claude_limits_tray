@@ -15,6 +15,7 @@ func quotaTestPanel(now int64) burnChartPanel {
 		Provider: "Claude", Known: true, Now: now, Accent: claudeChartAccent,
 		UsedPct: 70, RecentRate: 2.0 / 3600, RateKnown: true,
 		PeriodKnown: true, ResetAt: now + 3*86400, WindowSecs: int64(weekSecs),
+		Trend: 0.6, TrendKnown: true,
 		Samples: []histSample{
 			{T: now - 2*86400, V: 40},
 			{T: now - 86400 - 60, V: 60},
@@ -98,10 +99,42 @@ func TestQuotaProjectionPastWhatIsLeftIsFlagged(t *testing.T) {
 	p.RecentRate = 10.0 / 3600 // 120% over 12 working hours, 30% left
 	r := quotaReadingFrom("7d", p, 9*60, 21*60)
 	svg, _, tips := renderQuotaBars(r, quotaReading{Provider: "Codex"})
-	if !strings.Contains(string(svg), `data-quota-tick="24h ✕"`) {
+	if !strings.Contains(string(svg), `data-quota-tick="24h" data-quota-over="true"`) {
 		t.Fatal("a 24h projection past the end should be flagged")
 	}
 	if !strings.Contains(tips[0].Text, "Runs out after 3h00m of use") {
 		t.Fatalf("tooltip should say when it runs out: %q", tips[0].Text)
+	}
+}
+
+// Left sits on the left and is solid; spent sits on the right, faded and
+// newest first; each stretch is coloured by the speed it went at.
+func TestQuotaBarPutsLeftFirstAndColoursBySpeed(t *testing.T) {
+	now := time.Date(2026, 6, 25, 12, 0, 0, 0, time.Local).Unix()
+	r := quotaReadingFrom("7d", quotaTestPanel(now), 9*60, 21*60)
+	if r.HourRatio <= 0 || r.DayRatio <= 0 || !r.RatioKnown {
+		t.Fatalf("speeds should be measured: %+v", r)
+	}
+	svg, _, _ := renderQuotaBars(r, quotaReading{Provider: "Codex"})
+	out := string(svg)
+	order := []string{`data-quota-seg="left"`, `data-quota-seg="hour"`, `data-quota-seg="day"`, `data-quota-seg="earlier"`}
+	last := -1
+	for _, seg := range order {
+		i := strings.Index(out, seg)
+		if i < last {
+			t.Fatalf("%s out of order", seg)
+		}
+		last = i
+	}
+	for _, want := range []string{
+		`data-quota-seg="left" data-quota-pct="30.00" x="74.00"`, // starts at the bar's left edge
+		`fill="` + svgRGB(burnColor(r.HourRatio)) + `" fill-opacity="0.38"`,
+		`fill="` + svgRGB(burnColor(r.DayRatio)) + `" fill-opacity="0.38"`,
+		`fill="` + svgRGB(burnColor(r.Ratio)) + `" fill-opacity="0.90"`,
+		`data-quota-next="hour" stroke="` + svgRGB(trendColor(0.6)) + `"`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %s", want)
+		}
 	}
 }

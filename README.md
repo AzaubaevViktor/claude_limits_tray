@@ -129,17 +129,21 @@ Codex on the right.
 
 - **Quota left** at the very top of the menu — for each provider, the % left
   of its limiting window (the weekly one when there is one) as a big number
-  and a bar. The bar reads left to right:
-  - **grey** — spent earlier in the window;
-  - **blue** — spent in the last 24 hours;
-  - **yellow** — spent in the last hour;
-  - **green** — what is left.
+  and a bar. The bar runs from the future on the left to the past on the
+  right, with a white mark for *now* between them:
+  - **left of the mark, solid** — what is left, coloured by the **current
+    speed** against the affordable pace (purple → green → yellow → red, the
+    same scale as the speed bar and the charts);
+  - **right of the mark, faded** — what is spent, newest first: the last hour
+    and the 23 hours before it, each coloured by the **speed it was spent
+    at**, then everything earlier in grey.
 
-  Over the green, **stripes** in the same colours show what the current rate
-  would take next: yellow for the next hour, blue for the next 24 hours of
-  working time, each ending in a labelled tick. A tick that would run past the
-  end turns red with `✕`. Hover any part of the bar for the exact figures, the
-  rate, and when the quota runs out at that rate.
+  **Stripes** eat into what is left from the mark: the next hour at the
+  current speed, coloured by the **acceleration** (its tick reads `1h↑` while
+  speeding up, `1h↓` while easing off), then the next 24 hours of working
+  time. A tick that would use up more than is left turns red with `✕`. Hover
+  any part of the bar for the exact figures, the speed, and when the quota
+  runs out at that speed.
 - **Quota strip** under it — one row per real quota window
   (5h, 7d, credits). Each row has:
   - the **time to that window's reset** and the wall-clock moment it lands,
